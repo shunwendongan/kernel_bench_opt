@@ -42,6 +42,26 @@ class Rank(unittest.TestCase):
             self.assertEqual(len(again["rankings"]), 3)
             self.assertTrue((out / "top.md").read_text().startswith("# Hotspot ranking"))
 
+    def test_csv_roundtrip_combines_module_rows_across_backends(self):
+        events = [
+            {"kind": "module_api", "module": "decoder", "elapsed_us": 3000, "output_tensor_backends": [3]},
+            {"kind": "module_api", "module": "decoder", "elapsed_us": 5000, "output_tensor_backends": [3]},
+            {"kind": "module_api", "module": "decoder", "elapsed_us": 7000, "output_tensor_backends": [0]},
+            {"kind": "module_api", "module": "encoder", "elapsed_us": 9000, "output_tensor_backends": [3]},
+            {"kind": "op", "stage": "decoder", "name": "decoder", "elapsed_us": 11000},
+        ]
+        direct = RANK.rank(enumerate(events, 1))
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            RANK.write_outputs(direct, out, 10)
+            restored = RANK.rank_from_csv(out / "rankings.csv")
+
+        self.assertEqual(restored["modules"], [
+            {"module": "decoder", "count": 3, "total_us": 15000.0, "max_us": 7000.0},
+            {"module": "encoder", "count": 1, "total_us": 9000.0, "max_us": 9000.0},
+        ])
+        self.assertEqual(restored["modules"], direct["modules"])
+
 
 if __name__ == "__main__":
     unittest.main()
