@@ -36,6 +36,13 @@ def read_events(path):
                 yield line_no, {"kind": "invalid", "raw": line}
 
 
+def add_module_timing(modules, name, count, total_us, max_us):
+    module = modules.setdefault(name, {"module": name, "count": 0, "total_us": 0.0, "max_us": max_us})
+    module["count"] += count
+    module["total_us"] += total_us
+    module["max_us"] = max(module["max_us"], max_us)
+
+
 def rank(event_iter):
     """Aggregate events; returns dict with rankings/by_type/modules/counts/warnings."""
     ranks, by_type, modules = {}, collections.Counter(), {}
@@ -68,10 +75,7 @@ def rank(event_iter):
         if kind == "op":
             by_type[(stage, op_type)] += duration
         else:
-            m = modules.setdefault(name, {"module": name, "count": 0, "total_us": 0.0, "max_us": 0.0})
-            m["count"] += 1
-            m["total_us"] += duration
-            m["max_us"] = max(m["max_us"], duration)
+            add_module_timing(modules, name, 1, duration, max(0.0, duration))
     return {
         "rankings": sorted(ranks.values(), key=lambda r: (r["scope"], -r["total_us"])),
         "by_type": sorted(({"stage": s, "op_type": t, "total_us": v} for (s, t), v in by_type.items()),
@@ -88,16 +92,16 @@ def rank_from_csv(path):
             r["count"] = int(r["count"]); r["total_us"] = float(r["total_us"]); r["max_us"] = float(r["max_us"])
             rows.append(r)
     by_type = collections.Counter()
-    modules = []
+    modules = {}
     for r in rows:
         if r["scope"].startswith("op__"):
             by_type[(r["scope"].split("__", 2)[-1], r["op_type"])] += r["total_us"]
         elif r["scope"].startswith("module_api__"):
-            modules.append({"module": r["name"], "count": r["count"], "total_us": r["total_us"], "max_us": r["max_us"]})
+            add_module_timing(modules, r["name"], r["count"], r["total_us"], r["max_us"])
     return {"rankings": sorted(rows, key=lambda r: (r["scope"], -r["total_us"])),
             "by_type": sorted(({"stage": s, "op_type": t, "total_us": v} for (s, t), v in by_type.items()),
                               key=lambda r: (r["stage"], -r["total_us"])),
-            "modules": sorted(modules, key=lambda m: -m["total_us"]), "counts": {"csv_rows": len(rows)}, "warnings": []}
+            "modules": sorted(modules.values(), key=lambda m: -m["total_us"]), "counts": {"csv_rows": len(rows)}, "warnings": []}
 
 
 def write_outputs(result, out, top):
